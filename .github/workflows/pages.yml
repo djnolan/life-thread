@@ -1,22 +1,27 @@
-name: Deploy preview to GitHub Pages
+name: Deploy to GitHub Pages
+
+# Publishes to the gh-pages branch:
+#   main            -> https://<owner>.github.io/<repo>/
+#   any other branch -> https://<owner>.github.io/<repo>/preview/<branch-slug>/
+# Deleting a branch removes its preview. A list of previews is at /preview/.
+# Pages setting: Source = "Deploy from a branch", Branch = gh-pages, folder = / (root).
 
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches: ['**', '!gh-pages']
+  delete:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: gh-pages-publish
+  cancel-in-progress: false
 
 jobs:
-  build:
+  publish:
+    if: github.event_name != 'delete'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,18 +31,35 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
+      - name: Publish to gh-pages
+        env:
+          BRANCH: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          if [ "$BRANCH" = "$DEFAULT_BRANCH" ]; then
+            TARGET=""
+          else
+            SLUG=$(echo "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')
+            TARGET="preview/$SLUG"
+          fi
+          bash .github/scripts/publish-pages.sh dist "$TARGET" "Deploy $BRANCH @ ${GITHUB_SHA::7}"
+          URL="$SITE/${TARGET:+$TARGET/}"
+          echo "Published: $URL"
+          echo "### Preview: $URL" >> "$GITHUB_STEP_SUMMARY"
 
-  deploy:
-    # PRs only build (as a check); main and manual runs publish.
-    if: github.event_name != 'pull_request'
-    needs: build
+  cleanup:
+    if: github.event_name == 'delete' && github.event.ref_type == 'branch'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Remove preview
+        env:
+          BRANCH: ${{ github.event.ref }}
+        run: |
+          set -euo pipefail
+          SLUG=$(echo "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')
+          bash .github/scripts/publish-pages.sh "" "preview/$SLUG" "Remove preview for $BRANCH"

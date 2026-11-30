@@ -32,5 +32,12 @@ URL options: `?scenario=one|two|sketch|crowd|stress&seed=7`.
 
 ## Deploy
 
-`.github/workflows/pages.yml` builds on every PR and publishes `main` to GitHub Pages.
+`.github/workflows/pages.yml` builds every push and publishes it to the `gh-pages` branch:
+
+- `main` → https://djnolan.github.io/life-thread/
+- any other branch → https://djnolan.github.io/life-thread/preview/<branch-slug>/
+  (slug = branch name lowercased, non-alphanumerics → `-`). Deleting the branch removes it.
+- list of previews → https://djnolan.github.io/life-thread/preview/
+
+Pages setting: Source "Deploy from a branch", branch `gh-pages`, folder `/ (root)`.
 The Vite base is relative (`./`), so the same build will work on Netlify later.
